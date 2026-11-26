@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="pt-BR" class="h-full">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <meta name="description" content="Diário de treino, medidas corporais e evolução em fotos." />
+
+  <!-- PWA / iOS -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Treino" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+
+  <!-- Tailwind (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg:       '#0b0f14',
+            surface:  '#121821',
+            surface2: '#1a222d',
+            line:     '#243040',
+            ink:      '#e8edf4',
+            muted:    '#93a1b3',
+            accent:   '#a3e635',
+          },
+          borderRadius: { xl2: '20px' },
+        },
+      },
+    };
+  </script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="h-full bg-bg text-ink antialiased">
+  <noscript>Este app precisa de JavaScript habilitado.</noscript>
+
+  <!-- ===================== MAIN / TELAS ===================== -->
+  <main id="app" class="app-main" role="main">
+
+    <!-- ================= Treinar ================= -->
+    <section data-screen="treinar" class="screen" hidden>
+      <header class="screen-header">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p id="treinar-date" class="text-[11px] uppercase tracking-[0.18em] text-muted">—</p>
+            <h1 class="text-2xl font-semibold tracking-tight">Treinar</h1>
+          </div>
+          <a href="#/exercicios" class="btn btn-secondary text-sm shrink-0">Exercícios</a>
+        </div>
+      </header>
+
+      <div class="px-4 space-y-5">
+        <div class="card">
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <h2 class="font-semibold">Treino rápido</h2>
+              <p class="text-sm text-muted mt-1">
+                Comece uma sessão em branco e adicione exercícios durante o treino.
+              </p>
+            </div>
+            <button class="btn btn-primary shrink-0" type="button" data-action="start-empty">
+              Iniciar
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-title">
+            <h2>Seus treinos</h2>
+            <button class="btn btn-ghost text-sm" type="button" data-action="new-workout">+ Novo</button>
+          </div>
+
+          <ul id="workout-list" class="space-y-2"></ul>
+          <p id="workout-empty" class="empty-state">
+            Nenhum treino salvo ainda.<br />Crie o primeiro para começar.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Exercícios (preenchido por JS) ================= -->
+    <section data-screen="exercicios" class="screen" hidden></section>
+
+    <!-- ================= Builder de treino (preenchido por JS) ================= -->
+    <section data-screen="treino" class="screen" hidden></section>
+
+    <!-- ================= Sessão ativa (preenchido por JS) ================= -->
+    <section data-screen="sessao" class="screen" hidden></section>
+
+    <!-- ================= Histórico (preenchido por JS) ================= -->
+    <section data-screen="historico" class="screen" hidden></section>
+
+    <!-- ================= Corpo (preenchido por JS) ================= -->
+    <section data-screen="corpo" class="screen" hidden></section>
+
+    <!-- ================= Fotos (preenchido por JS) ================= -->
+    <section data-screen="fotos" class="screen" hidden></section>
+
+    <!-- ================= Ajustes ================= -->
+    <section data-screen="ajustes" class="screen" hidden>
+      <header class="screen-header">
+        <p class="text-[11px] uppercase tracking-[0.18em] text-muted">Configurações</p>
+        <h1 class="text-2xl font-semibold tracking-tight">Ajustes</h1>
+      </header>
+
+      <div class="px-4 space-y-4">
+        <ul class="card card--list divide-y divide-line">
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Biblioteca de exercícios</p>
+              <p class="text-xs text-muted">Cadastrar, editar e remover</p>
+            </div>
+            <a href="#/exercicios" class="btn btn-secondary text-sm shrink-0">Abrir</a>
+          </li>
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Unidades</p>
+              <p class="text-xs text-muted">Sistema métrico (kg / cm)</p>
+            </div>
+            <span class="chip chip--static">kg · cm</span>
+          </li>
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Exportar dados</p>
+              <p class="text-xs text-muted">Backup em JSON</p>
+            </div>
+            <button class="btn btn-secondary text-sm shrink-0" type="button" data-action="export">Exportar</button>
+          </li>
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Importar dados</p>
+              <p class="text-xs text-muted">Restaurar de um backup</p>
+            </div>
+            <button class="btn btn-secondary text-sm shrink-0" type="button" data-action="import">Importar</button>
+          </li>
+        </ul>
+
+        <ul class="card card--list divide-y divide-line">
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Armazenamento local</p>
+              <p class="text-xs text-muted" id="db-status">Verificando…</p>
+            </div>
+          </li>
+          <li class="list-row">
+            <div class="min-w-0">
+              <p class="font-medium">Versão</p>
+              <p class="text-xs text-muted">Fundação 1.5.0</p>
+            </div>
+          </li>
+        </ul>
+
+        <p class="text-center text-[11px] text-muted/70 pb-2">
+          Seus dados ficam apenas neste dispositivo.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== BOTTOM TAB BAR ===================== -->
+  <nav class="tabbar" aria-label="Navegação principal">
+    <a class="tab" href="#/treinar" data-tab="treinar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11" />
+      </svg>
+      <span>Treinar</span>
+    </a>
+
+    <a class="tab" href="#/historico" data-tab="historico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </svg>
+      <span>Histórico</span>
+    </a>
+
+    <a class="tab" href="#/corpo" data-tab="corpo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="5" r="2.2" />
+        <path d="M12 7.2v6.3M12 13.5 9 21M12 13.5 15 21M7.5 10.5h9" />
+      </svg>
+      <span>Corpo</span>
+    </a>
+
+    <a class="tab" href="#/fotos" data-tab="fotos">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 8.5h3l1.8-2h6.4L17 8.5h3v10.5H4z" />
+        <circle cx="12" cy="13.5" r="3.3" />
+      </svg>
+      <span>Fotos</span>
+    </a>
+
+    <a class="tab" href="#/ajustes" data-tab="ajustes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8 5.5 18.5" />
+      </svg>
+      <span>Ajustes</span>
+    </a>
+  </nav>
+
+  <!-- Raiz dos modais bottom-sheet (compartilhada por toda a UI) -->
+  <div id="sheet-root"></div>
+
+  <script type="module" src="router.js"></script>
+</body>
+</html>
