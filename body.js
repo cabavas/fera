@@ -4,19 +4,34 @@ import { store } from './store.js';
 import { toast } from './toast.js';
 import { escapeHtml, openSheet, confirmDialog } from './ui.js';
 
+// Ordem pensada para a grade de 2 colunas: lados esquerdo/direito ficam lado a lado
 const MEASURES = [
-  { key: 'bracoCm',   label: 'Braço',   color: '#a3e635' },
-  { key: 'ombroCm',   label: 'Ombro',   color: '#60a5fa' },
-  { key: 'peitoCm',   label: 'Peito',   color: '#f472b6' },
-  { key: 'cinturaCm', label: 'Cintura', color: '#fbbf24' },
-  { key: 'coxaCm',    label: 'Coxa',    color: '#a78bfa' },
+  { key: 'bracoEsqCm', label: 'Braço esq.', color: '#a3e635' },
+  { key: 'bracoDirCm', label: 'Braço dir.', color: '#22d3ee' },
+  { key: 'coxaEsqCm',  label: 'Coxa esq.',  color: '#a78bfa' },
+  { key: 'coxaDirCm',  label: 'Coxa dir.',  color: '#fb923c' },
+  { key: 'ombroCm',    label: 'Ombro',      color: '#60a5fa' },
+  { key: 'peitoCm',    label: 'Peito',      color: '#f472b6' },
+  { key: 'cinturaCm',  label: 'Cintura',    color: '#fbbf24' },
+  // Campos antigos (antes da separação por lado): só aparecem se houver dados
+  { key: 'bracoCm',    label: 'Braço (sem lado)', color: '#93a1b3', legacy: true },
+  { key: 'coxaCm',     label: 'Coxa (sem lado)',  color: '#cbd5e1', legacy: true },
 ];
+
+/** Medidas a exibir: as atuais + as antigas que tenham algum registro. */
+function visibleMeasures(records) {
+  return MEASURES.filter(m => !m.legacy || records.some(r => typeof r[m.key] === 'number'));
+}
+/** Campos do formulário: os atuais + os antigos presentes no registro em edição. */
+function formMeasures(rec) {
+  return MEASURES.filter(m => !m.legacy || (rec && typeof rec[m.key] === 'number'));
+}
 const PERIODS = [30, 90, 180, 365];
 
 let root = null;
 let weightPeriod = 90;
 let measuresPeriod = 90;
-let measuresVisible = new Set(['cinturaCm', 'peitoCm']);
+let measuresVisible = new Set(['cinturaCm', 'peitoCm', 'bracoEsqCm', 'bracoDirCm']);
 
 /* ------------------------------------------------------------------ */
 /*  Utilitários de data                                                */
@@ -90,7 +105,7 @@ function renderChart(svgEl, series, opts = {}) {
   if (!allPoints.length) {
     svgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svgEl.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle"
-      fill="#93a1b3" font-size="11" font-family="system-ui">Sem dados no período</text>`;
+      style="fill:rgb(var(--c-muted))" font-size="11" font-family="system-ui">Sem dados no período</text>`;
     return;
   }
 
@@ -112,9 +127,9 @@ function renderChart(svgEl, series, opts = {}) {
     const y = P.top + (innerH / 3) * i;
     const v = yMax - ((yMax - yMin) / 3) * i;
     out += `<line x1="${P.left}" x2="${W - P.right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"
-            stroke="#243040" stroke-width="1" />`;
+            style="stroke:rgb(var(--c-line))" stroke-width="1" />`;
     out += `<text x="${P.left - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end"
-            fill="#93a1b3" font-size="9" font-family="system-ui">${v.toFixed(1)}</text>`;
+            style="fill:rgb(var(--c-muted))" font-size="9" font-family="system-ui">${v.toFixed(1)}</text>`;
   }
 
   // Labels X (início / meio / fim)
@@ -124,7 +139,7 @@ function renderChart(svgEl, series, opts = {}) {
     const d = new Date(t);
     const label = `${d.getDate()}/${d.getMonth()+1}`;
     out += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle"
-            fill="#93a1b3" font-size="9" font-family="system-ui">${label}</text>`;
+            style="fill:rgb(var(--c-muted))" font-size="9" font-family="system-ui">${label}</text>`;
   }
 
   // Séries
@@ -202,7 +217,7 @@ export async function mountBody(section) {
 
           <ul data-weight-history class="space-y-2 mt-3"></ul>
           <p data-weight-empty class="empty-state" hidden>
-            Nenhum peso registrado ainda.
+            Nenhum peso registrado ainda.<br/>Toque em <b>+ Registrar</b> para acompanhar sua evolução.
           </p>
         </section>
 
@@ -228,7 +243,7 @@ export async function mountBody(section) {
 
           <ul data-measures-history class="space-y-2 mt-3"></ul>
           <p data-measures-empty class="empty-state" hidden>
-            Nenhuma medida registrada ainda.
+            Nenhuma medida registrada ainda.<br/>Registre braços, coxas, peito, cintura… só o que quiser.
           </p>
         </section>
       </div>
@@ -400,8 +415,9 @@ function renderMeasuresSection() {
   const records = measureRecords();
 
   // Cartões por medida
+  const shown = visibleMeasures(records);
   const gridEl = root.querySelector('[data-measures-grid]');
-  gridEl.innerHTML = MEASURES.map(m => {
+  gridEl.innerHTML = shown.map(m => {
     const { latest, previous } = latestTwo(records, m.key);
     const val = latest ? latest[m.key].toFixed(1) : '—';
     const delta = (latest && previous) ? latest[m.key] - previous[m.key] : null;
@@ -421,7 +437,7 @@ function renderMeasuresSection() {
 
   // Toggles
   const togEl = root.querySelector('[data-measures-toggles]');
-  togEl.innerHTML = MEASURES.map(m => `
+  togEl.innerHTML = shown.map(m => `
     <button class="chip ${measuresVisible.has(m.key) ? 'is-active' : ''}" type="button"
             data-measure="${m.key}">
       <span class="measure-dot" style="background:${m.color}; margin-right:6px;"></span>
@@ -431,7 +447,7 @@ function renderMeasuresSection() {
 
   // Gráfico comparativo
   const inPeriod = filterByDays(records, measuresPeriod).slice().reverse();
-  const series = MEASURES
+  const series = shown
     .filter(m => measuresVisible.has(m.key))
     .map(m => ({
       color: m.color,
@@ -573,6 +589,7 @@ function openWeightSheet(existing) {
 /* ------------------------------------------------------------------ */
 
 function openMeasuresSheet(existing) {
+  const fields = formMeasures(existing);
   const isEdit = !!existing;
   const initialDate = existing?.data || todayKey();
 
@@ -588,7 +605,7 @@ function openMeasuresSheet(existing) {
         <input class="input" name="data" type="date" value="${initialDate}" max="${todayKey()}" />
       </label>
       <div class="grid grid-cols-2 gap-3">
-        ${MEASURES.map(m => `
+        ${fields.map(m => `
           <label class="block">
             <span class="label">${m.label} (cm)</span>
             <input class="input" name="${m.key}" type="number" inputmode="decimal"
@@ -616,7 +633,7 @@ function openMeasuresSheet(existing) {
     if (!hasAny) { noteEl.hidden = true; return; }
     noteEl.hidden = false;
     noteEl.textContent = `Já existe um registro neste dia. Ao salvar, será substituído.`;
-    for (const m of MEASURES) {
+    for (const m of fields) {
       const input = form.elements[m.key];
       if (!input.value && typeof rec[m.key] === 'number') {
         input.value = rec[m.key].toFixed(1);
@@ -633,7 +650,7 @@ function openMeasuresSheet(existing) {
     if (!date) { toast('Escolha uma data', { type: 'error' }); return; }
 
     const values = {};
-    for (const m of MEASURES) {
+    for (const m of fields) {
       const raw = form.elements[m.key].value.trim();
       values[m.key] = raw === '' ? null : Math.round(Number(raw) * 10) / 10;
     }
@@ -651,7 +668,7 @@ function openMeasuresSheet(existing) {
       } else {
         target = { id: newId(), data: date };
       }
-      for (const m of MEASURES) {
+      for (const m of fields) {
         if (values[m.key] == null) delete target[m.key];
         else target[m.key] = values[m.key];
       }

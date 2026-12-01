@@ -15,6 +15,19 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" />
 
+  <!-- Tema salvo (aplicado antes da pintura para evitar flash) -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('fera-theme');
+        if (t === 'light') {
+          document.documentElement.dataset.theme = 'light';
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f4f6f9');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- Tailwind (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -22,13 +35,13 @@
       theme: {
         extend: {
           colors: {
-            bg:       '#0b0f14',
-            surface:  '#121821',
-            surface2: '#1a222d',
-            line:     '#243040',
-            ink:      '#e8edf4',
-            muted:    '#93a1b3',
-            accent:   '#a3e635',
+            bg:       'rgb(var(--c-bg) / <alpha-value>)',
+            surface:  'rgb(var(--c-surface) / <alpha-value>)',
+            surface2: 'rgb(var(--c-surface2) / <alpha-value>)',
+            line:     'rgb(var(--c-line) / <alpha-value>)',
+            ink:      'rgb(var(--c-ink) / <alpha-value>)',
+            muted:    'rgb(var(--c-muted) / <alpha-value>)',
+            accent:   'rgb(var(--c-accent) / <alpha-value>)',
           },
           borderRadius: { xl2: '20px' },
         },
@@ -58,6 +71,8 @@
       </header>
 
       <div class="px-4 space-y-5">
+        <div id="program-card"></div>
+
         <div class="card">
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0">
@@ -74,17 +89,20 @@
 
         <div>
           <div class="section-title">
-            <h2>Seus treinos</h2>
+            <h2>Treinos personalizados</h2>
             <button class="btn btn-ghost text-sm" type="button" data-action="new-workout">+ Novo</button>
           </div>
 
           <ul id="workout-list" class="space-y-2"></ul>
           <p id="workout-empty" class="empty-state">
-            Nenhum treino salvo ainda.<br />Crie o primeiro para começar.
+            Nenhum treino personalizado ainda — crie o seu primeiro.<br />Toque em <b>+ Novo</b> e escolha os exercícios.
           </p>
         </div>
       </div>
     </section>
+
+    <!-- ================= Teste de nível (preenchido por JS) ================= -->
+    <section data-screen="nivel" class="screen" hidden></section>
 
     <!-- ================= Exercícios (preenchido por JS) ================= -->
     <section data-screen="exercicios" class="screen" hidden></section>
@@ -104,65 +122,8 @@
     <!-- ================= Fotos (preenchido por JS) ================= -->
     <section data-screen="fotos" class="screen" hidden></section>
 
-    <!-- ================= Ajustes ================= -->
-    <section data-screen="ajustes" class="screen" hidden>
-      <header class="screen-header">
-        <p class="text-[11px] uppercase tracking-[0.18em] text-muted">Configurações</p>
-        <h1 class="text-2xl font-semibold tracking-tight">Ajustes</h1>
-      </header>
-
-      <div class="px-4 space-y-4">
-        <ul class="card card--list divide-y divide-line">
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Biblioteca de exercícios</p>
-              <p class="text-xs text-muted">Cadastrar, editar e remover</p>
-            </div>
-            <a href="#/exercicios" class="btn btn-secondary text-sm shrink-0">Abrir</a>
-          </li>
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Unidades</p>
-              <p class="text-xs text-muted">Sistema métrico (kg / cm)</p>
-            </div>
-            <span class="chip chip--static">kg · cm</span>
-          </li>
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Exportar dados</p>
-              <p class="text-xs text-muted">Backup em JSON</p>
-            </div>
-            <button class="btn btn-secondary text-sm shrink-0" type="button" data-action="export">Exportar</button>
-          </li>
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Importar dados</p>
-              <p class="text-xs text-muted">Restaurar de um backup</p>
-            </div>
-            <button class="btn btn-secondary text-sm shrink-0" type="button" data-action="import">Importar</button>
-          </li>
-        </ul>
-
-        <ul class="card card--list divide-y divide-line">
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Armazenamento local</p>
-              <p class="text-xs text-muted" id="db-status">Verificando…</p>
-            </div>
-          </li>
-          <li class="list-row">
-            <div class="min-w-0">
-              <p class="font-medium">Versão</p>
-              <p class="text-xs text-muted">Fundação 1.5.0</p>
-            </div>
-          </li>
-        </ul>
-
-        <p class="text-center text-[11px] text-muted/70 pb-2">
-          Seus dados ficam apenas neste dispositivo.
-        </p>
-      </div>
-    </section>
+    <!-- ================= Ajustes (preenchido por JS) ================= -->
+    <section data-screen="ajustes" class="screen" hidden></section>
   </main>
 
   <!-- ===================== BOTTOM TAB BAR ===================== -->

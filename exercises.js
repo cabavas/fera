@@ -2,7 +2,8 @@
 import { db, newId } from './db.js';
 import { store } from './store.js';
 import { toast } from './toast.js';
-import { escapeHtml, confirmDialog, openSheet } from './ui.js';
+import { escapeHtml, confirmDialog, openSheet, levelBadge, nivelSlug } from './ui.js';
+import { infoEscada, compararPorEscada } from './seed.js';
 
 export const GRUPOS = ['Peito', 'Costas', 'Pernas', 'Ombros', 'Braços', 'Core', 'Full Body'];
 
@@ -23,7 +24,7 @@ export function mountExercises(section) {
     <div class="px-4 space-y-3">
       <input class="input" type="search" placeholder="Buscar por nome ou grupo…" data-search />
       <div class="chip-row" data-filters></div>
-      <ul data-list class="space-y-2"></ul>
+      <ul data-list class="space-y-5"></ul>
       <p data-empty class="empty-state" hidden></p>
     </div>
   `;
@@ -82,7 +83,8 @@ function renderList() {
     (!filtroGrupo || e.grupo === filtroGrupo) &&
     (!norm ||
       e.nome.toLowerCase().includes(norm) ||
-      (e.grupo || '').toLowerCase().includes(norm))
+      (e.grupo || '').toLowerCase().includes(norm) ||
+      (infoEscada(e) && `${infoEscada(e).escada.titulo} ${infoEscada(e).passo.nivel}`.toLowerCase().includes(norm)))
   );
 
   emptyEl.hidden = items.length > 0;
@@ -90,12 +92,46 @@ function renderList() {
     ? 'Nenhum exercício cadastrado.<br/>Toque em <b>+ Novo</b> para começar.'
     : 'Nenhum exercício corresponde a esse filtro.';
 
-  listEl.innerHTML = items.map(e => `
+  listEl.innerHTML = renderGrupos(items);
+}
+
+/** Agrupa por movimento (na ordem de progressão) e deixa os exercícios do usuário em "Outros". */
+function renderGrupos(items) {
+  const sorted = items.slice().sort(compararPorEscada);
+  const grupos = [];
+  for (const e of sorted) {
+    const info = infoEscada(e);
+    const key = info ? info.escada.key : '_outros';
+    let g = grupos[grupos.length - 1];
+    if (!g || g.key !== key) {
+      g = { key, escada: info?.escada || null, itens: [] };
+      grupos.push(g);
+    }
+    g.itens.push({ e, info });
+  }
+
+  return grupos.map(g => `
+    <li class="ex-group">
+      <div class="ex-group__head">
+        <h3>${g.escada ? escapeHtml(g.escada.titulo) : 'Outros exercícios'}</h3>
+        ${g.escada ? '<span class="ex-group__hint">1 = mais fácil → mais difícil</span>' : ''}
+      </div>
+      <ul class="space-y-2">
+        ${g.itens.map(({ e, info }) => renderItem(e, info)).join('')}
+      </ul>
+    </li>
+  `).join('');
+}
+
+function renderItem(e, info) {
+  return `
     <li class="card list-row" data-id="${e.id}">
+      ${info ? `<span class="step-num step-num--${nivelSlug(info.passo.nivel)}">${info.idx + 1}</span>` : ''}
       <button class="flex-1 min-w-0 text-left" type="button" data-edit>
         <p class="font-medium truncate">${escapeHtml(e.nome)}</p>
-        <p class="text-xs text-muted mt-0.5">
-          ${escapeHtml(e.grupo || '—')} · ${e.tipo === 'tempo' ? 'Tempo' : 'Repetições'}
+        <p class="text-xs text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+          ${info ? levelBadge(info) : `<span>${escapeHtml(e.grupo || '—')}</span>`}
+          <span>${e.tipo === 'tempo' ? 'Tempo' : 'Repetições'}</span>
         </p>
       </button>
       <button class="icon-btn icon-btn--danger" type="button" data-del aria-label="Excluir">
@@ -105,7 +141,7 @@ function renderList() {
         </svg>
       </button>
     </li>
-  `).join('');
+  `;
 }
 
 export function openExerciseEditor(existing = null) {

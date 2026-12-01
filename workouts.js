@@ -2,9 +2,12 @@
 import { db, newId } from './db.js';
 import { store } from './store.js';
 import { toast } from './toast.js';
-import { escapeHtml, confirmDialog, openSheet } from './ui.js';
+import { escapeHtml, confirmDialog, openSheet, levelBadge } from './ui.js';
 import { openExercisePicker } from './exercise-picker.js';
 import { startSessionFromWorkout, startEmptySession } from './sessions.js';
+import { ESCADA_POR_KEY, infoEscada } from './seed.js';
+import { ajustarFamilias, familiasAtivas, passoAtual, passoMaximo, metaTexto, garantirTreino } from './program.js';
+import { nivelSlug } from './nivel.js';
 
 let treinarRoot = null;
 let builderRoot = null;
@@ -44,9 +47,128 @@ export function mountTreinar(section) {
     }
   });
 
-  store.subscribe(() => renderTreinarList());
-  store.refresh('workouts');
+  section.querySelector('#program-card')?.addEventListener('click', async (e) => {
+    const p = store.get().settings.program;
+    if (e.target.closest('[data-program-start]') && p?.workoutId) {
+      await startSessionFromWorkout(p.workoutId);
+    } else if (e.target.closest('[data-program-adjust]')) {
+      openAjusteNiveis();
+    }
+  });
+
+  store.subscribe(() => { renderTreinarList(); renderProgramCard(); });
+  Promise.all([store.refresh('workouts'), store.refresh('settings'), store.refresh('exercises')])
+    .then(async () => {
+      const p = store.get().settings.program;
+      if (p && !store.get().workouts.some(w => w.id === p.workoutId)) await garantirTreino();
+    });
   renderTreinarList();
+  renderProgramCard();
+}
+
+/* ---------------- Card do treino automático ---------------- */
+
+function renderProgramCard() {
+  const el = treinarRoot?.querySelector('#program-card');
+  if (!el) return;
+  const p = store.get().settings.program;
+
+  if (!p) {
+    el.innerHTML = `
+      <div class="card program-card">
+        <p class="text-[11px] uppercase tracking-[0.18em] text-muted">Comece por aqui</p>
+        <h2 class="text-lg font-semibold mt-1">Descubra seu nível</h2>
+        <p class="text-sm text-muted mt-1">4 perguntas rápidas e o app monta um treino sob medida para você.</p>
+        <a href="#/nivel" class="btn btn-primary w-full mt-3">Fazer teste de nível</a>
+      </div>
+    `;
+    return;
+  }
+
+  const w = store.get().workouts.find(x => x.id === p.workoutId);
+  const itens = familiasAtivas(p).map(escada => ({ escada, passo: passoAtual(p, escada.key) }));
+  el.innerHTML = `
+    <div class="card program-card">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-[11px] uppercase tracking-[0.18em] text-muted">Escolhido pelo seu nível</p>
+          <h2 class="text-lg font-semibold mt-0.5">${escapeHtml(w?.nome || 'Meu treino')}</h2>
+        </div>
+        <button class="btn btn-ghost text-sm shrink-0" type="button" data-program-adjust>Ajustar</button>
+      </div>
+      <ul class="mt-2 divide-y divide-line">
+        ${itens.map(({ escada, passo }) => `
+          <li class="py-2.5 flex items-center gap-3">
+            <div class="min-w-0 flex-1">
+              <p class="text-[10.5px] uppercase tracking-[0.14em] text-muted">${escapeHtml(escada.titulo)}</p>
+              <p class="text-sm font-medium truncate">${escapeHtml(passo.nome)}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="level-chip level-chip--${nivelSlug(passo.nivel)}">${escapeHtml(passo.nivel)}</span>
+              <p class="text-[11px] text-muted mt-1 tabular-nums">${metaTexto(passo)}</p>
+            </div>
+          </li>
+        `).join('')}
+      </ul>
+      <button class="btn btn-primary w-full mt-2 py-3" type="button" data-program-start ${w ? '' : 'disabled'}>
+        Iniciar treino
+      </button>
+      <p class="text-[11px] text-muted text-center mt-2">
+        Faça 3 séries no máximo da meta e o app sobe você de nível.
+      </p>
+    </div>
+  `;
+}
+
+function openAjusteNiveis() {
+  const ctx = openSheet(`
+    <div class="sheet__handle"></div>
+    <header class="px-4 pt-2 pb-1 flex items-center justify-between">
+      <h2 class="text-lg font-semibold">Ajustar níveis</h2>
+      <button class="btn btn-ghost text-sm" type="button" data-close>Fechar</button>
+    </header>
+    <p class="px-4 text-sm text-muted">Use <b>−</b> se está difícil demais e <b>+</b> se está fácil demais.</p>
+    <div class="sheet__scroll px-4 py-3 space-y-2" data-rows></div>
+    <div class="px-4 pb-4">
+      <a href="#/nivel" class="btn btn-secondary w-full" data-close-nav>Refazer teste de nível</a>
+    </div>
+  `);
+
+  const rowsEl = ctx.el.querySelector('[data-rows]');
+  const render = () => {
+    const p = store.get().settings.program;
+    if (!p) { ctx.close(); return; }
+    rowsEl.innerHTML = familiasAtivas(p).map(escada => {
+      const idx = Math.min(p.passos[escada.key] ?? 0, passoMaximo(escada, p.temBarra));
+      const passo = passoAtual(p, escada.key);
+      const max = passoMaximo(escada, p.temBarra);
+      return `
+        <div class="card flex items-center gap-2" data-key="${escada.key}">
+          <button class="icon-btn" type="button" data-delta="-1" aria-label="Mais fácil" ${idx <= 0 ? 'disabled' : ''}>−</button>
+          <div class="min-w-0 flex-1 text-center">
+            <p class="text-[10.5px] uppercase tracking-[0.14em] text-muted">
+              ${escapeHtml(escada.titulo)} · ${idx + 1}/${max + 1}
+            </p>
+            <p class="text-sm font-medium truncate">${escapeHtml(passo.nome)}</p>
+            <span class="level-chip level-chip--${nivelSlug(passo.nivel)} mt-1">${escapeHtml(passo.nivel)}</span>
+          </div>
+          <button class="icon-btn" type="button" data-delta="1" aria-label="Mais difícil" ${idx >= max ? 'disabled' : ''}>+</button>
+        </div>
+      `;
+    }).join('');
+  };
+  render();
+
+  rowsEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-delta]');
+    if (!btn) return;
+    const key = btn.closest('[data-key]').dataset.key;
+    btn.disabled = true;
+    const [m] = await ajustarFamilias([key], Number(btn.dataset.delta), 'manual');
+    if (m?.para) toast(`${ESCADA_POR_KEY[key].titulo}: ${m.para.nome}`, { type: 'success' });
+    render();
+  });
+  ctx.el.querySelector('[data-close-nav]').addEventListener('click', () => ctx.close());
 }
 
 function renderTreinarList() {
@@ -55,7 +177,8 @@ function renderTreinarList() {
   const empty = treinarRoot.querySelector('#workout-empty');
   if (!list) return;
 
-  const items = store.get().workouts || [];
+  const programId = store.get().settings.program?.workoutId;
+  const items = (store.get().workouts || []).filter(w => w.id !== programId);
   empty.hidden = items.length > 0;
 
   list.innerHTML = items.map(w => {
@@ -197,6 +320,7 @@ export function mountBuilder(section, { param } = {}) {
         schedulePersist();
       } else if (e.target.matches('[data-reps]')) {
         item.metaReps = e.target.value === '' ? null : Math.max(0, Number(e.target.value));
+        delete item.metaRepsMin;
         schedulePersist();
       }
     });
@@ -263,8 +387,11 @@ function renderBuilder() {
         <div class="flex items-center gap-1.5">
           <div class="min-w-0 flex-1">
             <p class="font-medium truncate">${escapeHtml(nome)}</p>
-            <p class="text-xs text-muted mt-0.5">
-              ${escapeHtml(grupo)}${isTempo ? ' · Tempo' : ''}
+            <p class="text-xs text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+              ${infoEscada(ex)
+                ? `<span>${escapeHtml(infoEscada(ex).escada.titulo)}</span>${levelBadge(infoEscada(ex))}`
+                : `<span>${escapeHtml(grupo)}</span>`}
+              ${isTempo ? '<span>· Tempo</span>' : ''}
             </p>
           </div>
           <button class="icon-btn" type="button" data-up aria-label="Subir" ${i === 0 ? 'disabled' : ''}>

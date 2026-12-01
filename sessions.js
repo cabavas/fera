@@ -2,8 +2,11 @@
 import { db, newId } from './db.js';
 import { store } from './store.js';
 import { toast } from './toast.js';
-import { escapeHtml, confirmDialog, openSheet } from './ui.js';
+import { escapeHtml, confirmDialog, openSheet, levelBadge } from './ui.js';
 import { openExercisePicker } from './exercise-picker.js';
+import { avaliarSessao, ajustarFamilias } from './program.js';
+import { SERIES_ALVO, infoEscada } from './seed.js';
+import { startRest, stopRest, restoreRest, onRestChange, unlockAudio } from './rest-timer.js';
 
 const ACTIVE_KEY = 'activeSession';
 const PERSIST_DEBOUNCE = 250;
@@ -13,6 +16,13 @@ let active = null;       // { id, workoutId, workoutNome, startedAt, currentInde
 let persistTimer = null;
 let timers = new Map();  // exerciseId -> { running, elapsedMs, startedAt, timeoutId }
 let durationInterval = null;
+
+// Persiste o descanso junto com a sessão ativa (para retomar se o app fechar)
+onRestChange((r) => {
+  if (!active) return;
+  active.rest = r;
+  persistActive();
+});
 
 /* ------------------------------------------------------------------ */
 /*  Início de sessão                                                   */
@@ -50,6 +60,8 @@ export async function startSessionFromWorkout(workoutId) {
       sets: [],
       _metaSeries: it.metaSeries ?? null,
       _metaReps: it.metaReps ?? null,
+      _metaMin: it.metaRepsMin ?? null,
+      _familia: it.familia || null,
       _nome: ex?.nome || '(exercício)',
       _grupo: ex?.grupo || '',
       _tipo: ex?.tipo || 'reps',
@@ -104,6 +116,7 @@ async function persistActive(immediate = false) {
 }
 
 async function clearActive() {
+  stopRest();
   active = null;
   clearTimeout(persistTimer);
   resetAllTimers();
@@ -222,22 +235,29 @@ export async function mountSession(section) {
         <button class="btn btn-secondary flex-1" type="button" data-prev>‹ Anterior</button>
         <button class="btn btn-secondary flex-1" type="button" data-next>Próximo ›</button>
       </div>
-      <div class="px-4 pb-6">
+      <div class="px-4 pb-6 space-y-2">
         <button class="btn btn-primary w-full" type="button" data-finish>Finalizar treino</button>
+        <button class="btn btn-discard w-full" type="button" data-discard-session>Descartar treino</button>
       </div>
     `;
 
-    section.querySelector('[data-leave]').addEventListener('click', async (e) => {
+    const discard = async (e) => {
       e.preventDefault();
       if (!active) { location.hash = '#/treinar'; return; }
+      const hasSets = active.entries.some(en => en.sets.length > 0);
       const ok = await confirmDialog(
-        'Sair da sessão? O progresso será descartado.',
-        { confirmText: 'Sair', danger: true }
+        hasSets
+          ? 'Descartar este treino? As séries registradas não serão salvas no histórico.'
+          : 'Descartar este treino?',
+        { confirmText: 'Descartar', danger: true }
       );
       if (!ok) return;
       await clearActive();
+      toast('Treino descartado');
       location.hash = '#/treinar';
-    });
+    };
+    section.querySelector('[data-leave]').addEventListener('click', discard);
+    section.querySelector('[data-discard-session]').addEventListener('click', discard);
 
     section.querySelector('[data-prev]').addEventListener('click', () => {
       if (!active || active.currentIndex <= 0) return;
@@ -314,6 +334,8 @@ export async function mountSession(section) {
         if (ent._tipo === 'tempo') set.tempoSeg = num;
         else set.reps = num;
         persistActive();
+        const hint = body.querySelector('[data-level-hint]');
+        if (hint) hint.outerHTML = levelHintHtml(ent);
         return;
       }
       if (e.target.matches('[data-notes]')) {
@@ -322,10 +344,39 @@ export async function mountSession(section) {
       }
     });
 
+    // Série concluída (valor confirmado) → inicia o descanso automaticamente
+    body.addEventListener('change', (e) => {
+      const ent = currentEntry();
+      const setRow = e.target.closest('[data-set-idx]');
+      if (!ent || !setRow || !e.target.matches('[data-val]')) return;
+      const set = ent.sets[Number(setRow.dataset.setIdx)];
+      const val = ent._tipo === 'tempo' ? set?.tempoSeg : set?.reps;
+      if (!set || !(val > 0) || set._done) return;
+      set._done = true;
+      setRow.classList.add('is-done');
+      const num = setRow.querySelector('.set-row__num');
+      if (num) num.textContent = '✓';
+      persistActive();
+      startRest();
+    });
+
+    // Enter no teclado confirma a série
+    body.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-val]')) {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+
+    // Destrava o áudio do alerta (iOS exige gesto do usuário)
+    section.addEventListener('pointerdown', unlockAudio, { passive: true });
+    section.addEventListener('keydown', unlockAudio);
+
     section.dataset.ready = '1';
   }
 
   startDurationTicker();
+  if (active.rest) restoreRest(active.rest);
   renderSession();
 }
 
@@ -474,6 +525,23 @@ function renderStepper() {
   el.querySelector('.step.is-active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
+function levelHintHtml(ent) {
+  if (!ent._familia || !ent._metaReps) return '';
+  const isTempo = ent._tipo === 'tempo';
+  const unit = isTempo ? 's' : 'reps';
+  const noMax = ent.sets.filter(x => (isTempo ? x.tempoSeg : x.reps) >= ent._metaReps).length;
+  const pronto = noMax >= SERIES_ALVO;
+  return `
+    <div class="level-hint ${pronto ? 'is-ready' : ''}" data-level-hint>
+      <div class="level-hint__dots">
+        ${Array.from({ length: SERIES_ALVO }, (_, i) => `<span class="${i < noMax ? 'is-on' : ''}"></span>`).join('')}
+      </div>
+      <p>${pronto
+        ? 'Pronto para subir de nível! Finalize o treino para liberar o próximo exercício.'
+        : `Faça ${SERIES_ALVO} séries de <b>${ent._metaReps} ${unit}</b> para subir de nível.`}</p>
+    </div>`;
+}
+
 function renderBody() {
   const body = root.querySelector('[data-body]');
   if (!body) return;
@@ -492,9 +560,14 @@ function renderBody() {
   if (!ent) return;
   const isTempo = ent._tipo === 'tempo';
   const unit = isTempo ? 's' : 'reps';
+  const metaReps = ent._metaMin != null && ent._metaReps != null
+    ? `${ent._metaMin}–${ent._metaReps}`
+    : (ent._metaReps ?? '—');
   const meta = (ent._metaSeries != null || ent._metaReps != null)
-    ? `<p class="text-xs text-muted mt-1">Meta: ${ent._metaSeries ?? '—'} × ${ent._metaReps ?? '—'}</p>`
+    ? `<p class="text-xs text-muted mt-1">Meta: ${ent._metaSeries ?? '—'} × ${metaReps} ${unit}</p>`
     : '';
+  const levelHint = levelHintHtml(ent);
+  const info = infoEscada({ nome: ent._nome });
   const t = timerState(ent.exerciseId);
 
   body.innerHTML = `
@@ -505,6 +578,7 @@ function renderBody() {
             ${escapeHtml(ent._grupo || '')}${isTempo ? ' · Tempo' : ''}
           </p>
           <h2 class="text-lg font-semibold tracking-tight truncate">${escapeHtml(ent._nome)}</h2>
+          ${info ? `<p class="mt-1">${levelBadge(info)}</p>` : ''}
           ${meta}
         </div>
         <button class="icon-btn icon-btn--danger" type="button" data-remove-exercise aria-label="Remover exercício">
@@ -513,11 +587,14 @@ function renderBody() {
         </button>
       </div>
 
+      ${levelHint}
+
+      ${isTempo ? `
       <div class="timer-row mt-3">
         <span class="timer-display tabular-nums" data-timer-display>${formatTimer(timerElapsedMs(ent.exerciseId))}</span>
         <button class="btn btn-secondary text-sm" type="button" data-timer-toggle>${t.running ? 'Pausar' : 'Iniciar'}</button>
         <button class="btn btn-ghost text-sm" type="button" data-timer-reset>Zerar</button>
-      </div>
+      </div>` : ''}
     </div>
 
     <div class="card">
@@ -558,8 +635,8 @@ function renderSetRow(set, idx, tipo) {
   const val = isTempo ? set.tempoSeg : set.reps;
   const unit = isTempo ? 's' : 'reps';
   return `
-    <li class="set-row" data-set-idx="${idx}">
-      <span class="set-row__num">${idx + 1}</span>
+    <li class="set-row ${set._done ? 'is-done' : ''}" data-set-idx="${idx}">
+      <span class="set-row__num">${set._done ? '✓' : idx + 1}</span>
       <input class="input input--sm set-row__input" type="number" inputmode="numeric"
              min="0" step="1" data-val value="${val == null ? '' : val}" placeholder="—" />
       <span class="set-row__unit">${unit}</span>
@@ -641,7 +718,10 @@ async function finishSession() {
     await db.put('sessions', session);
     await store.refresh('sessions');
     await clearActive();
-    showSummary(session);
+    let resultado = null;
+    try { resultado = await avaliarSessao(session); }
+    catch (err) { console.error('[session] progressão', err); }
+    showSummary(session, resultado);
     location.hash = '#/historico';
   } catch (err) {
     console.error('[session] save', err);
@@ -649,7 +729,32 @@ async function finishSession() {
   }
 }
 
-function showSummary(session) {
+function renderMudancas(mudancas) {
+  const subidas = mudancas.filter(m => m.para);
+  const noTopo = mudancas.filter(m => !m.para && m.limite === 'max');
+  if (!subidas.length && !noTopo.length) return '';
+  return `
+    <div class="level-up mt-4 text-left">
+      ${subidas.map(m => `
+        <div class="level-up__row">
+          <span class="level-up__icon">${m.subiu ? '↑' : '↓'}</span>
+          <div class="min-w-0">
+            <p class="text-[11px] uppercase tracking-[0.14em] ${m.subiu ? 'text-accent' : 'text-muted'}">
+              ${escapeHtml(m.titulo)} · ${m.subiu ? 'subiu de nível' : 'nível reduzido'}
+            </p>
+            <p class="text-sm"><span class="text-muted line-through">${escapeHtml(m.de.nome)}</span></p>
+            <p class="text-sm font-semibold">${escapeHtml(m.para.nome)}</p>
+          </div>
+        </div>
+      `).join('')}
+      ${noTopo.map(m => `
+        <p class="text-xs text-muted">${escapeHtml(m.titulo)}: você já está no último exercício da progressão. 🏆</p>
+      `).join('')}
+    </div>
+  `;
+}
+
+function showSummary(session, resultado = null) {
   const exMap = new Map(store.get().exercises.map(e => [e.id, e]));
   let totalSets = 0, totalReps = 0, totalSeg = 0;
   for (const ent of session.entries) {
@@ -666,15 +771,53 @@ function showSummary(session) {
   if (totalReps > 0) parts.push(`${totalReps} reps`);
   if (totalSeg > 0) parts.push(`${totalSeg}s em tempo`);
 
-  openSheet(`
+  const ctx = openSheet(`
     <div class="sheet__handle"></div>
-    <div class="px-4 pt-3 pb-4 text-center">
+    <div class="sheet__scroll px-4 pt-3 pb-4 text-center">
       <p class="text-[11px] uppercase tracking-[0.18em] text-muted">Sessão concluída</p>
       <h2 class="text-2xl font-semibold tracking-tight mt-1">${escapeHtml(session.workoutNome || 'Treino')}</h2>
       <p class="text-sm text-muted mt-1">${parts.join(' · ')}</p>
       <p class="text-3xl font-semibold tabular-nums mt-4">${formatTimer(session.duracaoMs)}</p>
       <p class="text-[11px] uppercase tracking-[0.14em] text-muted mt-1">duração</p>
+      <div data-mudancas>${renderMudancas(resultado?.mudancas || [])}</div>
+      ${resultado?.familias?.length ? `
+        <div class="mt-5" data-feedback>
+          <p class="text-sm font-medium">Como foi o treino?</p>
+          <div class="grid grid-cols-3 gap-2 mt-2">
+            <button class="btn btn-secondary text-sm px-2" type="button" data-fb="-1">Muito difícil</button>
+            <button class="btn btn-secondary text-sm px-2" type="button" data-fb="0">Na medida</button>
+            <button class="btn btn-secondary text-sm px-2" type="button" data-fb="1">Muito fácil</button>
+          </div>
+        </div>` : ''}
       <button class="btn btn-primary w-full mt-5" type="button" data-close>Concluir</button>
     </div>
   `);
+
+  const fb = ctx.el.querySelector('[data-feedback]');
+  fb?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-fb]');
+    if (!btn) return;
+    const delta = Number(btn.dataset.fb);
+    fb.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    if (delta === 0) {
+      fb.innerHTML = '<p class="text-sm text-muted">Ótimo! Continue assim.</p>';
+      return;
+    }
+    try {
+      const mudancas = await ajustarFamilias(resultado.familias, delta, delta > 0 ? 'facil' : 'dificil');
+      const mudou = mudancas.filter(m => m.para);
+      fb.innerHTML = mudou.length
+        ? `<p class="text-sm text-muted">${delta > 0
+            ? 'Anotado! Os exercícios ficaram mais desafiadores:'
+            : 'Anotado! Os exercícios ficaram mais acessíveis:'}</p>`
+        : `<p class="text-sm text-muted">${delta > 0
+            ? 'Você já está no nível máximo desses exercícios.'
+            : 'Você já está no nível mais básico desses exercícios.'}</p>`;
+      if (mudou.length) fb.insertAdjacentHTML('beforeend', renderMudancas(mudou));
+    } catch (err) {
+      console.error('[session] feedback', err);
+      toast(err.userMessage || 'Não foi possível ajustar o nível.', { type: 'error' });
+      fb.querySelectorAll('button').forEach(b => { b.disabled = false; });
+    }
+  });
 }

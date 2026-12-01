@@ -1,6 +1,7 @@
 // exercise-picker.js
 import { db } from './db.js';
-import { escapeHtml, openSheet } from './ui.js';
+import { escapeHtml, openSheet, levelBadge } from './ui.js';
+import { infoEscada, compararPorEscada } from './seed.js';
 
 export function openExercisePicker({ excludeIds = [], title = 'Escolher exercício' } = {}) {
   return new Promise(async (resolve) => {
@@ -8,7 +9,7 @@ export function openExercisePicker({ excludeIds = [], title = 'Escolher exercíc
     const done = (v) => { if (resolved) return; resolved = true; resolve(v); };
 
     let all = await db.getAll('exercises');
-    all.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+    all.sort(compararPorEscada);
     const excluded = new Set(excludeIds);
 
     const ctx = openSheet(`
@@ -21,7 +22,7 @@ export function openExercisePicker({ excludeIds = [], title = 'Escolher exercíc
         <input class="input" type="search" placeholder="Buscar por nome ou grupo…" data-search />
       </div>
       <ul class="picker-list" data-list></ul>
-      <div class="px-4 py-3" style="border-top:1px solid #243040">
+      <div class="px-4 py-3" style="border-top:1px solid rgb(var(--c-line))">
         <button class="btn btn-secondary w-full" type="button" data-new>+ Criar novo exercício</button>
       </div>
     `, { onClose: () => done(null) });
@@ -35,7 +36,8 @@ export function openExercisePicker({ excludeIds = [], title = 'Escolher exercíc
         !excluded.has(e.id) &&
         (!q ||
           e.nome.toLowerCase().includes(q) ||
-          (e.grupo || '').toLowerCase().includes(q))
+          (e.grupo || '').toLowerCase().includes(q) ||
+          (infoEscada(e) && `${infoEscada(e).escada.titulo} ${infoEscada(e).passo.nivel}`.toLowerCase().includes(q)))
       );
       if (!items.length) {
         listEl.innerHTML = `
@@ -44,15 +46,26 @@ export function openExercisePicker({ excludeIds = [], title = 'Escolher exercíc
           </li>`;
         return;
       }
-      listEl.innerHTML = items.map(e => `
+      let lastKey = null;
+      listEl.innerHTML = items.map(e => {
+        const info = infoEscada(e);
+        const key = info ? info.escada.key : '_outros';
+        const head = key !== lastKey
+          ? `<li class="picker-head">${info
+              ? `${escapeHtml(info.escada.titulo)} <span>· do mais fácil ao mais difícil</span>`
+              : 'Outros exercícios'}</li>`
+          : '';
+        lastKey = key;
+        return `${head}
         <li>
           <button class="picker-item" type="button" data-id="${e.id}">
+            ${info ? `<span class="step-num step-num--sm">${info.idx + 1}</span>` : ''}
             <span class="picker-item__name">${escapeHtml(e.nome)}</span>
-            <span class="chip chip--static">${escapeHtml(e.grupo || '—')}</span>
-            <span class="chip chip--static">${e.tipo === 'tempo' ? 'Tempo' : 'Reps'}</span>
+            ${info ? levelBadge(info) : `<span class="chip chip--static">${escapeHtml(e.grupo || '—')}</span>`}
+            ${e.tipo === 'tempo' ? '<span class="chip chip--static">Tempo</span>' : ''}
           </button>
-        </li>
-      `).join('');
+        </li>`;
+      }).join('');
       listEl.querySelectorAll('[data-id]').forEach(btn => {
         btn.addEventListener('click', () => {
           const ex = all.find(e => e.id === btn.dataset.id) || null;
@@ -69,7 +82,7 @@ export function openExercisePicker({ excludeIds = [], title = 'Escolher exercíc
       const created = await openExerciseEditor(null);
       if (created) {
         all = await db.getAll('exercises');
-        all.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+        all.sort(compararPorEscada);
         render();
       }
     });

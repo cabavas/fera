@@ -1,0 +1,9 @@
+# Fera — regras de cache para a hospedagem (Apache/LiteSpeed)
+# O service worker controla o cache do app; o servidor/CDN não deve segurar
+# versões antigas dos arquivos que disparam a atualização.
+
+<IfModule mod_headers.c>
+  <FilesMatch "^(service-worker\.js|index\.html|manifest\.json)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>

@@ -376,6 +376,9 @@ function renderList() {
   filtered.sort((a, b) => (b.data || '').localeCompare(a.data || ''));
 
   emptyEl.hidden = filtered.length > 0;
+  emptyEl.innerHTML = sessions.length
+    ? 'Nenhuma sessão neste filtro.<br/>Tente outro treino ou mês.'
+    : 'Nenhum treino registrado ainda — <a href="#/treinar" class="text-accent font-semibold">comece o primeiro</a>.';
 
   const exMap = new Map((store.get().exercises || []).map(e => [e.id, e]));
 

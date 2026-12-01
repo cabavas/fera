@@ -39,7 +39,7 @@ export function confirmDialog(message, { confirmText = 'Confirmar', danger = fal
       <div class="sheet__backdrop" data-close></div>
       <div class="sheet__panel sheet__panel--compact" role="alertdialog" aria-modal="true">
         <div class="sheet__handle"></div>
-        <p class="px-4 pt-2 pb-3 text-base leading-snug">${escapeHtml(message)}</p>
+        <p class="px-4 pt-2 pb-3 text-base leading-snug whitespace-pre-line">${escapeHtml(message)}</p>
         <div class="p-4 pt-0 grid grid-cols-2 gap-2">
           <button class="btn btn-secondary" type="button" data-close>Cancelar</button>
           <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-ok>${escapeHtml(confirmText)}</button>
@@ -58,4 +58,16 @@ export function confirmDialog(message, { confirmText = 'Confirmar', danger = fal
     );
     wrap.querySelector('[data-ok]').addEventListener('click', () => close(true));
   });
+}
+export function nivelSlug(nivel) {
+  return { 'Iniciante': 'ini', 'Intermediário': 'int', 'Avançado': 'ava', 'Profissional': 'pro' }[nivel] || 'ini';
+}
+
+/** Selo "Avançado · 10/18" indicando nível e posição na progressão do movimento. */
+export function levelBadge(info, { compact = false } = {}) {
+  if (!info) return '';
+  const pos = `${info.idx + 1}/${info.total}`;
+  return `<span class="level-chip level-chip--${nivelSlug(info.passo.nivel)}"
+    title="Passo ${info.idx + 1} de ${info.total} em ${escapeHtml(info.escada.titulo)} (1 = mais fácil)">${
+    compact ? pos : `${escapeHtml(info.passo.nivel)} · ${pos}`}</span>`;
 }

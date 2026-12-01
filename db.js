@@ -2,6 +2,27 @@
 const DB_NAME = 'treino-db';
 const DB_VERSION = 1;
 
+export const STORES = ['exercises', 'workouts', 'sessions', 'bodyMetrics', 'photos', 'settings'];
+
+/** Converte erros do IndexedDB em mensagens legíveis (usadas pelo toast global). */
+export function friendlyDbError(err) {
+  const name = err?.name || '';
+  if (name === 'QuotaExceededError') return 'Armazenamento cheio. Exclua fotos antigas ou exporte e limpe os dados.';
+  if (name === 'ConstraintError') return 'Já existe um registro com esse valor.';
+  if (name === 'VersionError') return 'Versão do banco incompatível. Recarregue o app.';
+  if (name === 'InvalidStateError') return 'Banco de dados indisponível. Recarregue o app.';
+  return 'Erro ao acessar os dados do dispositivo.';
+}
+
+function tagDbError(err) {
+  const e = err instanceof Error ? err : new Error(String(err?.message || err || 'IndexedDB'));
+  if (err?.name && !e.name) e.name = err.name;
+  e.isDbError = true;
+  e.userMessage = friendlyDbError(err);
+  console.error('[db]', err);
+  return e;
+}
+
 let dbPromise = null;
 
 export function newId() {
@@ -45,7 +66,8 @@ function openDB() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => { dbPromise = null; reject(tagDbError(req.error)); };
+    req.onblocked = () => console.warn('[db] abertura bloqueada por outra aba');
   });
   return dbPromise;
 }
@@ -57,10 +79,23 @@ async function tx(storeName, mode, fn) {
     const t = db.transaction(storeName, mode);
     let req;
     try { req = fn(t.objectStore(storeName)); }
-    catch (e) { reject(e); return; }
+    catch (e) { reject(tagDbError(e)); return; }
     t.oncomplete = () => resolve(req?.result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    t.onerror = () => reject(tagDbError(t.error));
+    t.onabort = () => reject(tagDbError(t.error));
+  });
+}
+
+/** Transação única sobre várias stores (tudo ou nada). */
+async function multiTx(storeNames, mode, fn) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(storeNames, mode);
+    try { fn(name => t.objectStore(name)); }
+    catch (e) { try { t.abort(); } catch {} reject(tagDbError(e)); return; }
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(tagDbError(t.error));
+    t.onabort = () => reject(tagDbError(t.error));
   });
 }
 
@@ -78,4 +113,25 @@ export const db = {
   },
   del(storeName, id) { return tx(storeName, 'readwrite', s => s.delete(id)); },
   clear(storeName) { return tx(storeName, 'readwrite', s => s.clear()); },
+
+  /** Lê todas as stores: { exercises: [...], ... }. */
+  async dumpAll() {
+    const out = {};
+    for (const name of STORES) out[name] = await db.getAll(name);
+    return out;
+  },
+  /** Substitui o conteúdo de todas as stores informadas, atomicamente. */
+  replaceAll(data) {
+    return multiTx(STORES, 'readwrite', get => {
+      for (const name of STORES) {
+        const s = get(name);
+        s.clear();
+        for (const row of data[name] || []) s.put(row);
+      }
+    });
+  },
+  /** Apaga tudo (mantém o schema). */
+  clearAll() {
+    return multiTx(STORES, 'readwrite', get => { for (const n of STORES) get(n).clear(); });
+  },
 };
